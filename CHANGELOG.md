@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-10
+
+### Changed
+
+- **The GitHub mirror is now a chain of signed squash commits.** GitHub requires signed commits on every branch of `dependably/npm-check`, and GitLab history is unsigned, so the `publish-github` job can no longer push it as-is. The job now runs `ci/mirror-to-github.sh`, which publishes each release as one SSH-signed commit on GitHub's `main` (same tree as the tagged GitLab commit, with a `GitLab-Source: <sha>` trailer naming it) plus a signed tag of the same name. Commit SHAs on GitHub no longer match GitLab's; trees and tag names do. Only the tag being released is pushed, and the `GITHUB_MIRROR_REPO` override is gone.
+
+### Added
+
+- CI: a `sbom-publish-dependably` job uploads the CycloneDX SBOM to Dependably on the default branch, alongside the existing Dependency-Track upload. It needs a `DEPENDABLY_SBOM_TOKEN` CI/CD variable and is allowed to fail until that token is confirmed for this project.
+
+### Security
+
+- Dependency refresh. Runtime: `ignore` 7.0.5 → 7.0.17, `yaml` 2.9.0 → 2.9.1, and `picomatch` (via `tinyglobby`) 4.0.4 → 4.0.7. Dev toolchain: jest 29.7.0 → 30.5.2 (with `babel-jest` 30.5.2), eslint 10.16.0, `@cyclonedx/cyclonedx-npm` 5.0.0 → 7.0.1, `sonarqube-scanner` 5.1.0, Babel 7.29.x, plus transitive updates that clear the known advisories in `cross-spawn`, `node-forge`, `axios`, `adm-zip`, `follow-redirects`, `browserslist`, `brace-expansion` and `js-yaml`. The lockfile no longer contains `inflight`, `glob` 7, `braces`, `tar`, `fast-uri` or `ip-address`.
+- The `sbom` scripts pass `--spec-version 1.6` explicitly; cyclonedx-npm 7 would otherwise emit CycloneDX 1.7.
+- jest 30 renamed `--testPathPattern` to `--testPathPatterns`; the `test:unit` / `test:integration` scripts, the pre-commit hook and the CI coverage step use the new name.
+
 ## [1.13.0] - 2026-10-16
 
 ### Added

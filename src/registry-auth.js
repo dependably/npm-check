@@ -63,9 +63,63 @@ function headerFor(fields) {
   if (fields.username && fields._password) {
     // npm stores `_password` base64-encoded.
     const password = Buffer.from(fields._password, 'base64').toString('utf8');
-    return `Basic ${Buffer.from(`${fields.username}:${password}`).toString('base64')}`;
+    const credentials = Buffer.from(`${fields.username}:${password}`).toString('base64');
+    return `Basic ${credentials}`;
   }
   return null;
+}
+
+// Merge the scoped credential fields of every layer per nerf dart, a later
+// layer overriding an earlier one field by field. A value whose `${VAR}` could
+// not be expanded clears that field instead of leaving the earlier one in place.
+function collectFieldsByDart(layers, env) {
+  const byDart = new Map();
+  for (const entries of layers) {
+    for (const { key, value } of entries) {
+      const scoped = splitScopedKey(key);
+      if (scoped) setField(byDart, scoped, expandEnvRefs(value, env));
+    }
+  }
+  return byDart;
+}
+
+function setField(byDart, { dart, field }, value) {
+  const fields = byDart.get(dart) || {};
+  if (value) fields[field] = value;
+  else delete fields[field];
+  byDart.set(dart, fields);
+}
+
+function headersByDart(byDart) {
+  const headers = new Map();
+  for (const [dart, fields] of byDart) {
+    const header = headerFor(fields);
+    if (header) headers.set(dart, header);
+  }
+  return headers;
+}
+
+// The URL a credential may be sent to, or null. Never put a credential on a
+// plaintext connection.
+function parseHttpsUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Nerf darts covering a URL, longest prefix first:
+// `//host/a/b/` → `//host/a/` → `//host/`.
+function dartsFor(parsed) {
+  let prefix = `//${parsed.host.toLowerCase()}/`;
+  const darts = [prefix];
+  for (const segment of parsed.pathname.split('/').filter(Boolean)) {
+    prefix = `${prefix}${segment.toLowerCase()}/`;
+    darts.unshift(prefix);
+  }
+  return darts;
 }
 
 /**
@@ -76,44 +130,15 @@ function headerFor(fields) {
  * @returns {{ authFor: (url: string) => string|null, hosts: string[] }}
  */
 export function createRegistryAuth(layers, env = process.env) {
-  const byDart = new Map();
-  for (const entries of layers) {
-    for (const { key, value } of entries) {
-      const scoped = splitScopedKey(key);
-      if (!scoped) continue;
-      const expanded = expandEnvRefs(value, env);
-      const fields = byDart.get(scoped.dart) || {};
-      if (expanded) fields[scoped.field] = expanded;
-      else delete fields[scoped.field];
-      byDart.set(scoped.dart, fields);
-    }
-  }
-
-  const headers = new Map();
-  for (const [dart, fields] of byDart) {
-    const header = headerFor(fields);
-    if (header) headers.set(dart, header);
-  }
+  const headers = headersByDart(collectFieldsByDart(layers, env));
 
   return {
     authFor(url) {
       if (headers.size === 0) return null;
-      let parsed;
-      try {
-        parsed = new URL(url);
-      } catch {
-        return null;
-      }
-      // Never put a credential on a plaintext connection.
-      if (parsed.protocol !== 'https:') return null;
-      // Walk `//host/a/b/` → `//host/a/` → `//host/`, longest prefix first.
-      const segments = parsed.pathname.split('/').filter(Boolean);
-      for (let n = segments.length; n >= 0; n--) {
-        const dart = `//${parsed.host.toLowerCase()}/${segments.slice(0, n).map((s) => `${s.toLowerCase()}/`).join('')}`;
-        const header = headers.get(dart);
-        if (header) return header;
-      }
-      return null;
+      const parsed = parseHttpsUrl(url);
+      if (!parsed) return null;
+      const dart = dartsFor(parsed).find((d) => headers.has(d));
+      return dart ? headers.get(dart) : null;
     },
     // Hosts that have a credential, for diagnostics. Never the credentials.
     hosts: [...new Set([...headers.keys()].map((d) => d.slice(2, d.indexOf('/', 2))))]

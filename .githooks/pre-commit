@@ -38,7 +38,7 @@ fi
 
 # 3. Fast test subset — advisory only (never blocks)
 echo "⚡ Running fast test validation..."
-npm test -- --testPathPattern="validator|integrity" --maxWorkers=1 2>/dev/null
+npm test -- --testPathPatterns="validator|integrity" --maxWorkers=1 2>/dev/null
 if [ $? -ne 0 ]; then
   echo "⚠️  Some tests failed. Review the output above."
   echo "💡 You can run 'npm test' for the full test suite."

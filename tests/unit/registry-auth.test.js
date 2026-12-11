@@ -81,6 +81,58 @@ describe('createRegistryAuth', () => {
   });
 });
 
+describe('createRegistryAuth edge cases', () => {
+  it('returns null for a URL that cannot be parsed', () => {
+    expect(auth('//r.example/:_authToken=tok').authFor('not a url')).toBeNull();
+  });
+
+  it('returns null for every URL when no credential is configured', () => {
+    const a = auth('registry=https://r.example/');
+    expect(a.authFor('https://r.example/x')).toBeNull();
+    expect(a.hosts).toEqual([]);
+  });
+
+  it('matches host and path case insensitively', () => {
+    const a = auth('//r.example/npm/:_authToken=tok');
+    expect(a.authFor('https://R.EXAMPLE/NPM/Lodash')).toBe('Bearer tok');
+  });
+
+  it('prefers a bearer token over basic auth under the same nerf dart', () => {
+    expect(auth('//r.example/:_auth=dXNlcjpwYXNz\n//r.example/:_authToken=tok').authFor('https://r.example/x')).toBe('Bearer tok');
+  });
+
+  it('needs both username and _password for basic auth', () => {
+    expect(auth('//r.example/:username=bob').authFor('https://r.example/x')).toBeNull();
+    const pw = Buffer.from('s3cret').toString('base64');
+    expect(auth(`//r.example/:_password=${pw}`).authFor('https://r.example/x')).toBeNull();
+  });
+
+  it('ignores scoped keys that are not credential fields', () => {
+    expect(auth('//r.example/:always-auth=true\n//:_authToken=tok').authFor('https://r.example/x')).toBeNull();
+  });
+
+  it('lets a later layer clear a credential whose variable is unset', () => {
+    const a = createRegistryAuth([
+      parseNpmrc('//r.example/:_authToken=user'),
+      parseNpmrc('//r.example/:_authToken=${MISSING}')
+    ], {});
+    expect(a.authFor('https://r.example/x')).toBeNull();
+  });
+
+  it('keeps other fields of a nerf dart when a later layer clears one', () => {
+    const a = createRegistryAuth([
+      parseNpmrc('//r.example/:_auth=dXNlcjpwYXNz\n//r.example/:_authToken=user'),
+      parseNpmrc('//r.example/:_authToken=${MISSING}')
+    ], {});
+    expect(a.authFor('https://r.example/x')).toBe('Basic dXNlcjpwYXNz');
+  });
+
+  it('lists each credentialed host once', () => {
+    const a = auth('//r.example/:_authToken=a\n//r.example/npm/:_authToken=b\n//s.example:8443/:_auth=c');
+    expect(a.hosts).toEqual(['r.example', 's.example:8443']);
+  });
+});
+
 describe('expandEnvRefs', () => {
   it('leaves a value without references unchanged', () => {
     expect(expandEnvRefs('https://r.example/', {})).toBe('https://r.example/');
